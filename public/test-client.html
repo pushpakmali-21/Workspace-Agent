@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Workspace Agent - Signaling Test Client</title>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <style>
+        body { font-family: 'Inter', system-ui, sans-serif; background: #0f172a; color: #f8fafc; padding: 2rem; max-width: 800px; margin: 0 auto; }
+        .card { background: #1e293b; border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem; border: 1px solid #334155; }
+        h1 { color: #38bdf8; margin-top: 0; }
+        .status { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.875rem; font-weight: 600; }
+        .status-disconnected { background: #ef4444; color: #fee2e2; }
+        .status-connected { background: #10b981; color: #d1fae5; }
+        input, button { padding: 0.5rem 1rem; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: white; margin-right: 0.5rem; }
+        button { background: #38bdf8; color: #0f172a; font-weight: bold; cursor: pointer; border: none; }
+        button:hover { background: #7dd3fc; }
+        pre { background: #000; padding: 1rem; border-radius: 8px; font-size: 0.8125rem; overflow-x: auto; max-height: 400px; color: #10b981; }
+        .log-entry { margin-bottom: 0.5rem; border-bottom: 1px solid #222; padding-bottom: 0.25rem; }
+        .log-time { color: #64748b; font-size: 0.75rem; margin-right: 0.5rem; }
+    </style>
+</head>
+<body>
+    <h1>🛰️ Signaling Test Client</h1>
+    
+    <div class="card">
+        <p>Status: <span id="status" class="status status-disconnected">Disconnected</span></p>
+        <div>
+            <input type="text" id="roomId" placeholder="Room ID (Host Key)" value="TEST123">
+            <input type="text" id="userId" placeholder="User ID" value="browser-client">
+            <button id="connectBtn">Connect & Join</button>
+            <button id="sendOfferBtn" disabled>Send Test Offer</button>
+        </div>
+    </div>
+
+    <div class="card" id="usersCard" style="display: none;">
+        <h3>Users in Room:</h3>
+        <ul id="usersList"></ul>
+    </div>
+
+    <div class="card">
+        <h3>Logs</h3>
+        <pre id="logs"></pre>
+    </div>
+
+    <script>
+        const statusEl = document.getElementById('status');
+        const logsEl = document.getElementById('logs');
+        const connectBtn = document.getElementById('connectBtn');
+        const sendOfferBtn = document.getElementById('sendOfferBtn');
+        const roomIdInput = document.getElementById('roomId');
+        const userIdInput = document.getElementById('userId');
+        const usersCard = document.getElementById('usersCard');
+        const usersList = document.getElementById('usersList');
+
+        let socket;
+        let otherUserId = null;
+
+        function log(msg, obj = null) {
+            const entry = document.createElement('div');
+            entry.className = 'log-entry';
+            const time = new Date().toLocaleTimeString();
+            entry.innerHTML = `<span class="log-time">[${time}]</span> ${msg}`;
+            if (obj) {
+                const sub = document.createElement('pre');
+                sub.style.margin = '0.5rem 0 0 2rem';
+                sub.style.fontSize = '0.75rem';
+                sub.textContent = JSON.stringify(obj, null, 2);
+                entry.appendChild(sub);
+            }
+            logsEl.prepend(entry);
+        }
+
+        connectBtn.onclick = () => {
+            if (socket) socket.disconnect();
+            
+            const roomId = roomIdInput.value;
+            const userId = userIdInput.value;
+            
+            log(`Connecting to server...`);
+            socket = io({
+                transports: ['websocket']
+            });
+
+            socket.on('connect', () => {
+                statusEl.textContent = 'Connected';
+                statusEl.className = 'status status-connected';
+                log(`Connected with ID: ${socket.id}`);
+                
+                log(`Joining room: ${roomId}`);
+                socket.emit('user:join-room', { userId, roomId, userName: 'Browser Tester' });
+            });
+
+            socket.on('disconnect', (reason) => {
+                statusEl.textContent = 'Disconnected';
+                statusEl.className = 'status status-disconnected';
+                log(`Disconnected: ${reason}`);
+                sendOfferBtn.disabled = true;
+                usersCard.style.display = 'none';
+            });
+
+            socket.on('room:users-list', (data) => {
+                log('Users list updated', data);
+                usersCard.style.display = 'block';
+                usersList.innerHTML = '';
+                data.users.forEach(u => {
+                    const li = document.createElement('li');
+                    li.textContent = `${u.userName} (${u.userId}) - ${u.socketId === socket.id ? 'YOU' : u.socketId}`;
+                    usersList.appendChild(li);
+                    
+                    if (u.socketId !== socket.id) {
+                        otherUserId = u.socketId;
+                        sendOfferBtn.disabled = false;
+                    }
+                });
+            });
+
+            socket.on('offer:receive', (data) => {
+                log('RECEIVED OFFER from ' + data.from, data.offer);
+                log('Sending Test Answer back...');
+                socket.emit('answer:send', { to: data.from, answer: { type: 'answer', sdp: 'fake-sdp-answer' } });
+            });
+
+            socket.on('answer:receive', (data) => {
+                log('RECEIVED ANSWER from ' + data.from, data.answer);
+            });
+
+            socket.on('ice-candidate:receive', (data) => {
+                log('RECEIVED ICE CANDIDATE from ' + data.from, data.candidate);
+            });
+
+            socket.on('room:user-joined', (data) => {
+                log(`User joined: ${data.userName} (${data.userId})`);
+            });
+
+            socket.on('room:user-left', (data) => {
+                log(`User left: ${data.userName} (${data.userId})`);
+            });
+
+            socket.on('connection:error', (err) => {
+                log('ERROR: ' + err.message);
+            });
+        };
+
+        sendOfferBtn.onclick = () => {
+            if (!otherUserId) return;
+            const offer = { type: 'offer', sdp: 'fake-sdp-offer-' + Math.random().toString(36).substring(7) };
+            log(`Sending Offer to ${otherUserId}...`, offer);
+            socket.emit('offer:send', { to: otherUserId, offer });
+        };
+    </script>
+</body>
+</html>

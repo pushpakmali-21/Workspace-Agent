@@ -134,4 +134,96 @@ const deleteSession = asyncHandler(async (req, res) => {
     });
 });
 
-module.exports = { createSession, getSessionByKey, deleteSession };
+/**
+ * @desc    Pre-flight session lookup for incoming viewers (no auth required)
+ * @route   GET /api/v1/sessions/:key/join
+ * @access  Public
+ */
+const joinSession = asyncHandler(async (req, res) => {
+    const hostKey = req.params.key.toUpperCase();
+
+    const session = await Session.findOne({
+        hostKey,
+        status: { $ne: 'ended' },
+        expiresAt: { $gt: new Date() },
+    });
+
+    if (!session) {
+        res.status(404);
+        throw new Error('Session not found, has ended, or has expired.');
+    }
+
+    // Return only safe public fields — no host._id, no viewers array
+    res.status(200).json({
+        success: true,
+        data: {
+            sessionId: session._id,
+            hostKey: session.hostKey,
+            status: session.status,
+            allowInput: session.allowInput,
+            allowFileAccess: session.allowFileAccess,
+            expiresAt: session.expiresAt,
+        },
+    });
+});
+
+/**
+ * @desc    Update session permission flags (host only)
+ * @route   PATCH /api/v1/sessions/:key/settings
+ * @access  Private
+ */
+const updateSessionSettings = asyncHandler(async (req, res) => {
+    const hostKey = req.params.key.toUpperCase();
+
+    const session = await Session.findOne({ hostKey });
+
+    if (!session) {
+        res.status(404);
+        throw new Error('Session not found.');
+    }
+
+    // Only the session host may change settings
+    if (session.host.toString() !== req.user._id.toString()) {
+        res.status(403);
+        throw new Error('You are not authorized to update this session.');
+    }
+
+    if (session.status === 'ended') {
+        res.status(400);
+        throw new Error('Cannot update settings on an ended session.');
+    }
+
+    // Apply only the fields that were actually sent
+    if (typeof req.body.allowInput === 'boolean') {
+        session.allowInput = req.body.allowInput;
+    }
+    if (typeof req.body.allowFileAccess === 'boolean') {
+        session.allowFileAccess = req.body.allowFileAccess;
+    }
+
+    await session.save();
+
+    // Broadcast the change to all connected peers in the session room
+    const io = req.app.get('io');
+    if (io) {
+        io.to(`session:${session.hostKey}`).emit('session:settings-updated', {
+            sessionId: session._id,
+            hostKey: session.hostKey,
+            allowInput: session.allowInput,
+            allowFileAccess: session.allowFileAccess,
+        });
+    }
+
+    res.status(200).json({
+        success: true,
+        message: 'Session settings updated.',
+        data: {
+            sessionId: session._id,
+            hostKey: session.hostKey,
+            allowInput: session.allowInput,
+            allowFileAccess: session.allowFileAccess,
+        },
+    });
+});
+
+module.exports = { createSession, getSessionByKey, deleteSession, joinSession, updateSessionSettings };
