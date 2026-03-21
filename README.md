@@ -13,29 +13,52 @@ workspace-agent/
 │   └── env.js              # Centralized env variable config
 ├── controllers/
 │   ├── authController.js   # register / login / getMe
+│   ├── sessionController.js # joinSession / updateSettings
 │   └── userController.js   # Admin user CRUD
 ├── middleware/
 │   ├── auth.js             # JWT protect + role authorize guards
 │   └── errorHandler.js     # Global 404 & error middleware
 ├── models/
+│   ├── Session.js          # Session state and hosts
 │   └── User.js             # Mongoose schema w/ bcrypt + JWT methods
+├── public/
+│   └── test-client.html    # Signaling diagnostic tool
 ├── routes/
 │   ├── index.js            # Aggregated API v1 router
 │   ├── authRoutes.js       # /api/v1/auth
+│   ├── sessionRoutes.js    # /api/v1/sessions
 │   └── userRoutes.js       # /api/v1/users
+├── socket/                 # Real-time signaling logic
+│   ├── handlers/           # Event handlers (offer, answer, join)
+│   ├── events.js           # Shared event constants
+│   └── signaling.js        # Main Socket.io entry
 ├── src/
 │   ├── app.js              # Express app (middleware + routes)
-│   └── server.js           # DB connect + server listen
+│   └── server.js           # DB connect + http server + Socket.io
 ├── tests/
-│   └── .gitkeep            # Ready for Jest + Supertest suites
+│   └── signaling.test.js   # 13-point integration test suite
 ├── utils/
 │   ├── asyncHandler.js     # Eliminates try/catch boilerplate
-│   └── logger.js           # Lightweight, swappable logger
+│   ├── logger.js           # Lightweight, swappable logger
+│   └── sessionCleanup.js   # Background task for expired sessions
 ├── .env.example            # Environment variable template
 ├── .gitignore              # node_modules, .env, logs excluded
 ├── package.json            # Scripts + all dependencies defined
 └── README.md
 ```
+
+---
+
+## 🗺 Project Implementation Roadmap
+
+| Component | Status | Description |
+| :--- | :--- | :--- |
+| **Backend Auth API** | ✅ Done | User registration, login, and JWT-based security. |
+| **Signaling (Socket.io)** | ✅ **Done** | Real-time WebRTC relay for P2P connection logic. |
+| **Session Control** | ✅ **Done** | Handshake API for joining and setting permissions. |
+| **Electron Agent** | ⚪ Not started | Desktop host app for screen capture & input. |
+| **React Web Client** | ⚪ Not started | Premium viewer portal for remote access. |
+| **Deployment** | ⚪ Not started | Cloud/Tunneling setup for public demo. |
 
 ---
 
@@ -84,6 +107,8 @@ npm start
 | POST   | `/api/v1/auth/register`    | Public       | Register a new user   |
 | POST   | `/api/v1/auth/login`       | Public       | Login & get JWT       |
 | GET    | `/api/v1/auth/me`          | Private      | Get current user      |
+| GET    | `/api/v1/sessions/:key/join`| Public      | Pre-flight key check  |
+| PATCH  | `/api/v1/sessions/:key/settings`| Private  | Host-only permission settings |
 | GET    | `/api/v1/users`            | Admin only   | List all users        |
 | GET    | `/api/v1/users/:id`        | Admin only   | Get a single user     |
 | PUT    | `/api/v1/users/:id`        | Admin only   | Update a user         |
@@ -124,6 +149,7 @@ npm run lint:fix    # Auto-fix issues
 | Runtime    | Node.js ≥ 18                        |
 | Framework  | Express.js                          |
 | Database   | MongoDB + Mongoose                  |
+| Real-time  | Socket.io (v4)                      |
 | Auth       | JSON Web Tokens + bcryptjs          |
 | Security   | Helmet, CORS                        |
 | Logging    | Morgan (HTTP) + custom logger       |
